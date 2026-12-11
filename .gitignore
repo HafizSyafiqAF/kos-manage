@@ -22,10 +22,11 @@ backend/prisma/*.db-wal
 # Runtime uploaded media
 backend/uploads/
 
-# Academic / non-project documents
+# Academic / non-project documents & design notes
 *.pdf
 *.docx
 *.doc
+design/
 
 # Logs & test artifacts
 *.log
