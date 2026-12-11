@@ -1,0 +1,282 @@
+datasource db {
+  provider = "sqlite"
+  url      = env("DATABASE_URL")
+}
+
+generator client {
+  provider = "prisma-client-js"
+}
+
+model User {
+  id           String    @id @default(uuid())
+  email        String    @unique
+  passwordHash String
+  name         String
+  role         String    @default("TENANT") // ADMIN | TENANT
+  phone        String?
+  avatar       String?
+  createdAt    DateTime  @default(now())
+  updatedAt    DateTime  @updatedAt
+
+  tenant       Tenant?
+  verifiedPayments Payment[] @relation("VerifiedPayments")
+  paymentLogs  PaymentVerificationLog[]
+  reportUpdates DamageReportUpdate[]
+  auditLogs    AuditLog[]
+  notifications Notification[]
+  reviewedBookings BookingRequest[] @relation("ReviewedBookings")
+
+  @@map("users")
+}
+
+model Room {
+  id          String   @id @default(uuid())
+  roomNumber  String   @unique
+  type        String   // Standard, Deluxe, VIP
+  floor       String?  // e.g. "Lantai 1", "Lantai 2"
+  size        String?  // e.g. "3 x 4 m"
+  price       Float    // Rental price per month in IDR
+  status      String   @default("TERSEDIA") // TERSEDIA | TERISI | DALAM_PERBAIKAN
+  facilities  String   // Comma-separated or JSON list of facilities
+  photoUrl    String?  // Main cover photo of the room for public catalog
+  galleryUrls String?  // JSON array of { url, label, caption? } detail photos
+  description String?
+  notes       String?
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+
+  tenants      Tenant[]
+  occupancies  RoomOccupancy[]
+  invoices     Invoice[]
+  damageReports DamageReport[]
+  bookingRequests BookingRequest[]
+
+  @@map("rooms")
+}
+
+model Tenant {
+  id               String    @id @default(uuid())
+  userId           String    @unique
+  roomId           String?
+  name             String
+  email            String
+  phone            String
+  emergencyContact String?
+  idCardNumber     String?   // NIK / KTP
+  status           String    @default("AKTIF") // AKTIF | NONAKTIF
+  leaseStartDate   DateTime  @default(now())
+  leaseEndDate     DateTime?
+  dueDay           Int       @default(10) // Calendar due day (1 - 31), matching SI-KOS jatuh_tempo_tgl
+  createdAt        DateTime  @default(now())
+  updatedAt        DateTime  @updatedAt
+
+  user          User           @relation(fields: [userId], references: [id], onDelete: Cascade)
+  room          Room?          @relation(fields: [roomId], references: [id], onDelete: SetNull)
+  occupancies   RoomOccupancy[]
+  invoices      Invoice[]
+  damageReports DamageReport[]
+  bookingRequests BookingRequest[]
+
+  @@map("tenants")
+}
+
+model RoomOccupancy {
+  id        String    @id @default(uuid())
+  tenantId  String
+  roomId    String
+  startDate DateTime
+  endDate   DateTime?
+  status    String    @default("AKTIF") // AKTIF | SELESAI | DIBATALKAN
+  createdAt DateTime  @default(now())
+
+  tenant Tenant @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  room   Room   @relation(fields: [roomId], references: [id], onDelete: Cascade)
+
+  @@map("room_occupancies")
+}
+
+model Invoice {
+  id             String    @id @default(uuid())
+  invoiceCode    String    @unique // e.g. INV-202610-001
+  tenantId       String
+  roomId         String
+  period         String    // e.g. "Oktober 2026"
+  amount         Float     // IDR
+  dueDate        DateTime
+  description    String?
+  status         String    @default("BELUM_BAYAR") // BELUM_BAYAR | MENUNGGU_VERIFIKASI | LUNAS | TERLAMBAT | DITOLAK
+  reminderH3Sent Boolean   @default(false)
+  reminderH0Sent Boolean   @default(false)
+  createdAt      DateTime  @default(now())
+  updatedAt      DateTime  @updatedAt
+
+  tenant   Tenant    @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  room     Room      @relation(fields: [roomId], references: [id], onDelete: Restrict)
+  payments Payment[]
+
+  @@map("invoices")
+}
+
+model Payment {
+  id                  String    @id @default(uuid())
+  invoiceId           String
+  amount              Float
+  reportedPaymentDate DateTime  @default(now())
+  proofFileUrl        String
+  proofOriginalName   String
+  proofMimeType       String
+  proofFileSize       Int
+  status              String    @default("MENUNGGU_VERIFIKASI") // MENUNGGU_VERIFIKASI | DITERIMA | DITOLAK
+  uploadTime          DateTime  @default(now())
+  verificationTime    DateTime?
+  verifiedByUserId    String?
+  rejectionReason     String?
+  receiptNumber       String?   // Digital receipt code e.g. KWT-202610-001
+  createdAt           DateTime  @default(now())
+  updatedAt           DateTime  @updatedAt
+
+  invoice        Invoice                   @relation(fields: [invoiceId], references: [id], onDelete: Cascade)
+  verifiedByUser User?                     @relation("VerifiedPayments", fields: [verifiedByUserId], references: [id], onDelete: SetNull)
+  verificationLogs PaymentVerificationLog[]
+  deliveryLogs   NotificationDeliveryLog[]
+
+  @@map("payments")
+}
+
+model PaymentVerificationLog {
+  id             String   @id @default(uuid())
+  paymentId      String
+  adminId        String
+  previousStatus String
+  newStatus      String
+  reason         String?
+  note           String?
+  timestamp      DateTime @default(now())
+
+  payment Payment @relation(fields: [paymentId], references: [id], onDelete: Cascade)
+  admin   User    @relation(fields: [adminId], references: [id], onDelete: Cascade)
+
+  @@map("payment_verification_logs")
+}
+
+model Notification {
+  id        String   @id @default(uuid())
+  userId    String?  // Null means for all admins
+  role      String   @default("ADMIN") // ADMIN | TENANT | ALL
+  type      String   // PAYMENT_NEW | PAYMENT_VERIFIED | PAYMENT_REJECTED | INVOICE_DUE | INVOICE_OVERDUE | DAMAGE_REPORT_NEW | DAMAGE_REPORT_UPDATED
+  title     String
+  message   String
+  link      String?  // URL target in frontend
+  isRead    Boolean  @default(false)
+  createdAt DateTime @default(now())
+
+  user User? @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@map("notifications")
+}
+
+model NotificationDeliveryLog {
+  id                String    @id @default(uuid())
+  channel           String    @default("WHATSAPP") // WHATSAPP | DASHBOARD
+  recipient         String    // Phone number or User ID
+  paymentId         String?
+  status            String    @default("PENDING") // PENDING | SENT | FAILED | SIMULATED
+  providerMessageId String?
+  errorMessage      String?
+  retryCount        Int       @default(0)
+  sentAt            DateTime?
+  createdAt         DateTime  @default(now())
+
+  payment Payment? @relation(fields: [paymentId], references: [id], onDelete: SetNull)
+
+  @@map("notification_delivery_logs")
+}
+
+model DamageReport {
+  id          String   @id @default(uuid())
+  tenantId    String
+  roomId      String
+  category    String   // AC | KELISTRIKAN | AIR_PLUMBING | MEBEL | INTERNET | LAINNYA
+  title       String
+  description String
+  photoUrl    String?
+  status      String   @default("BARU") // BARU | DIPROSES | SELESAI | DITOLAK
+  reportedAt  DateTime @default(now())
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+
+  tenant  Tenant               @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  room    Room                 @relation(fields: [roomId], references: [id], onDelete: Cascade)
+  updates DamageReportUpdate[]
+
+  @@map("damage_reports")
+}
+
+model DamageReportUpdate {
+  id             String   @id @default(uuid())
+  damageReportId String
+  adminId        String
+  previousStatus String
+  newStatus      String
+  adminNotes     String?
+  timestamp      DateTime @default(now())
+
+  damageReport DamageReport @relation(fields: [damageReportId], references: [id], onDelete: Cascade)
+  admin        User         @relation(fields: [adminId], references: [id], onDelete: Cascade)
+
+  @@map("damage_report_updates")
+}
+
+model AuditLog {
+  id        String   @id @default(uuid())
+  userId    String?
+  action    String
+  entity    String
+  entityId  String?
+  details   String?  // JSON string
+  ipAddress String?
+  createdAt DateTime @default(now())
+
+  user User? @relation(fields: [userId], references: [id], onDelete: SetNull)
+
+  @@map("audit_logs")
+}
+
+model SchedulerLog {
+  id                String   @id @default(uuid())
+  jobName           String   // DAILY_BILLING_AND_REMINDER
+  status            String   // SUCCESS | FAILED | PARTIAL
+  invoicesGenerated Int      @default(0)
+  remindersSent     Int      @default(0)
+  details           String?  // JSON summary
+  executedAt        DateTime @default(now())
+
+  @@map("scheduler_logs")
+}
+
+model BookingRequest {
+  id                String    @id @default(uuid())
+  bookingCode       String    @unique // e.g. BKG-202612-0001
+  roomId            String
+  tenantId          String?
+  requestType       String    @default("SEWA_BARU") // SEWA_BARU | PINDAH_KAMAR
+  applicantName     String
+  applicantEmail    String
+  applicantPhone    String
+  plannedMoveInDate DateTime
+  durationMonths    Int       @default(1)
+  notes             String?
+  status            String    @default("MENUNGGU_PERSETUJUAN") // MENUNGGU_PERSETUJUAN | DISETUJUI | DITOLAK | DIBATALKAN
+  reviewedByUserId  String?
+  reviewedAt        DateTime?
+  adminNotes        String?
+  rejectionReason   String?
+  createdAt         DateTime  @default(now())
+  updatedAt         DateTime  @updatedAt
+
+  room           Room    @relation(fields: [roomId], references: [id], onDelete: Cascade)
+  tenant         Tenant? @relation(fields: [tenantId], references: [id], onDelete: SetNull)
+  reviewedByUser User?   @relation("ReviewedBookings", fields: [reviewedByUserId], references: [id], onDelete: SetNull)
+
+  @@map("booking_requests")
+}

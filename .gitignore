@@ -1,0 +1,40 @@
+# Dependencies
+node_modules/
+
+# Build outputs
+dist/
+build/
+.vite/
+
+# Environment variables (keep .env.example)
+.env
+.env.local
+.env.*.local
+backend/.env
+frontend/.env
+
+# Local SQLite database
+backend/prisma/*.db
+backend/prisma/*.db-journal
+backend/prisma/*.db-shm
+backend/prisma/*.db-wal
+
+# Runtime uploaded media
+backend/uploads/
+
+# Academic / non-project documents
+*.pdf
+*.docx
+*.doc
+
+# Logs & test artifacts
+*.log
+npm-debug.log*
+coverage/
+.playwright-mcp/
+
+# OS & Editor files
+.DS_Store
+Thumbs.db
+.vscode/
+.idea/
